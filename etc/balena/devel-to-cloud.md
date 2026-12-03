@@ -1,6 +1,7 @@
 # BalenaOS homebrew image to the BalenaCloud IoT DashBoard
 
-* Download configuration file only from https://dashboard.balena-cloud.com
+* Download the CompuLab files from [this location](https://drive.google.com/drive/folders/1OA7pdioM4J1LePH2DhqBkG6SR_E3um0s)
+* Download the BalenaOS configuration file only from https://dashboard.balena-cloud.com
 ```
   BalenaCloud IoT DashBoard 
   -> Add Device
