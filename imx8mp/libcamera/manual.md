@@ -1,6 +1,6 @@
 # Sony IMX libcamera integration
 
-## Environment csi1_imx477, csi2_imx219
+## Environment EB-EVCAMRPI, csi1_imx477, csi2_imx219
 
 * get
 ```
@@ -49,7 +49,7 @@ Available cameras:
    ! waylandsink sync=false
   ```
 
-## Environment csi1_imx258, csi2_imx258
+## Environment EB-EVCAMIQL, csi1_imx258, csi2_imx258
 
 * get
 ```
