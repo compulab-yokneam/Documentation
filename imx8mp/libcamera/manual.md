@@ -9,13 +9,7 @@
 
 ## Environment EB-EVCAMRPI, csi1_imx477, csi2_imx219
 
-* get
-```
-fw_printenv fdtfile fdtofile
-fdtfile=mcm-imx8pv2-libcamera-base.dtb
-fdtofile=sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-imx477-libcamera-csi1.dtbo mcm-imx8pv2-imx219-libcamera-csi2.dtbo
-```
-* set
+* Set boot environment
 ```
 fw_setenv fdtfile mcm-imx8pv2-libcamera-base.dtb
 fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-imx477-libcamera-csi1.dtbo mcm-imx8pv2-imx219-libcamera-csi2.dtbo'
@@ -58,13 +52,7 @@ Available cameras:
 
 ## Environment EB-EVCAMRPI, csi1_imx219, csi2_ov5647
 
-* get
-```
-fw_printenv fdtfile fdtofile
-fdtfile=mcm-imx8pv2-libcamera-base.dtb
-fdtofile=sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-imx219-libcamera-csi1.dtbo mcm-imx8pv2-ov5647-libcamera-csi2.dtbo
-```
-* set
+* Set boot environment
 ```
 fw_setenv fdtfile mcm-imx8pv2-libcamera-base.dtb
 fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-imx219-libcamera-csi1.dtbo mcm-imx8pv2-ov5647-libcamera-csi2.dtbo'
@@ -112,16 +100,10 @@ Available cameras:
 
 ## Environment EB-EVCAMIQL, csi1_imx258, csi2_imx258
 
-* get
-```
-fw_printenv fdtfile fdtofile
-fdtfile=mcm-imx8pv2-libcamera-base.dtb
-fdtofile=sbc-mcm8pv2-hdmi.dtbo sbc-mcm8pv2-enet.dtbo sbc-mcm8pv2-enet1.dtbo mcm-imx8pv2-imx258-libcamera-csi1.dtbo mcm-imx8pv2-imx258-libcamera-csi2.dtbo
-```
-* set
+* Set boot environment
 ```
 fw_setenv fdtfile mcm-imx8pv2-libcamera-base.dtb
-fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo sbc-mcm8pv2-enet.dtbo sbc-mcm8pv2-enet1.dtbo mcm-imx8pv2-imx258-libcamera-csi1.dtbo mcm-imx8pv2-imx258-libcamera-csi2.dtbo'
+fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-imx258-libcamera-csi1.dtbo mcm-imx8pv2-imx258-libcamera-csi2.dtbo'
 ```
 
 # libcamera
@@ -175,16 +157,10 @@ Available cameras:
 
 ## Environment EB-EVCAMIQL, csi1_ar8030, csi2_ar803
 
-* get
-```
-fw_printenv fdtfile fdtofile
-fdtfile=mcm-imx8pv2-libcamera-base.dtb
-fdtofile=sbc-mcm8pv2-hdmi.dtbo sbc-mcm8pv2-enet.dtbo sbc-mcm8pv2-enet1.dtbo mcm-imx8pv2-ar0830-libcamera-csi1.dtbo mcm-imx8pv2-ar0830-libcamera-csi2.dtbo
-```
-* set
+* Set boot environment
 ```
 fw_setenv fdtfile mcm-imx8pv2-libcamera-base.dtb
-fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo sbc-mcm8pv2-enet.dtbo sbc-mcm8pv2-enet1.dtbo mcm-imx8pv2-ar0830-libcamera-csi1.dtbo mcm-imx8pv2-ar0830-libcamera-csi2.dtbo'
+fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-ar0830-libcamera-csi1.dtbo mcm-imx8pv2-ar0830-libcamera-csi2.dtbo'
 ```
 * csi1 ar0830
   * 1080p preview
