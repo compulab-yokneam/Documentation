@@ -4,8 +4,8 @@
 
 |EB|Sensor|Available CSI interfcase|
 |---|---|---|
-|EB-EVCAMRPI|imx219, imx477, imx662, imx678, ov5647|csi1, csi2
-|EB-EVCAMIQL|imx258, ar0830|csi1, csi2
+|EB-EVCAMRPI|imx219, imx477, ov5647|csi1, csi2
+|EB-EVCAMIQL|imx258, imx662, imx678, ar0830|csi1, csi2
 
 ## Environment EB-EVCAMRPI, csi1_imx662, csi2_imx662
 The highest mode currently exposed is 1920×1080, tested at approximately 59.8 fps per sensor.<br>
@@ -280,7 +280,7 @@ The current limits are 3856×2180 at 30 fps on CAM1, and 3856×2180 at 25 fps on
    ! queue max-size-buffers=3 max-size-bytes=0 max-size-time=0 leaky=downstream \
    ! waylandsink sync=false
   ```
-* csi1 ar8030 + csi2 ar0830
+* csi1 ar0830 + csi2 ar0830
   * side-by-side preview
   ```
   gst-launch-1.0 -e compositor name=mix background=black \
