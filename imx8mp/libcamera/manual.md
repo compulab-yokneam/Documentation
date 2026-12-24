@@ -4,9 +4,71 @@
 
 |EB|Sensor|Available CSI interfcase|
 |---|---|---|
-|EB-EVCAMRPI|imx219, imx477, ov5647|csi1, csi2
+|EB-EVCAMRPI|imx219, imx477, imx678, ov5647|csi1, csi2
 |EB-EVCAMIQL|imx258, ar0830|csi1, csi2
 
+## Environment EB-EVCAMRPI, csi1_imx678, csi2_imx678
+The current limits are 3856×2180 at 30 fps on CAM1, and 3856×2180 at 25 fps on CAM2.
+
+* Set boot environment
+```
+fw_setenv fdtfile mcm-imx8pv2-libcamera-base.dtb
+fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-imx678-libcamera-csi1.dtbo mcm-imx8pv2-imx678-libcamera-csi2.dtbo'
+```
+
+# libcamera
+* Report the connected devices:
+```
+cam --list
+Available cameras:
+1: Internal front camera (/base/soc@0/bus@30800000/i2c@30ad0000/imx678_csi1@1a)
+2: Internal front camera (/base/soc@0/bus@30800000/i2c@30ae0000/imx678_csi2@1a)
+```
+# gst-launch commands
+* Available cameras:
+  ```
+  CAM1=/base/soc@0/bus@30800000/i2c@30ad0000/imx678_csi1@1a
+  CAM2=/base/soc@0/bus@30800000/i2c@30ae0000/imx678_csi2@1a
+  ```
+* This brief warm-up avoids the current stale timing after switching from cropped mode to full resolution:
+  ```
+  prime_full()
+  {
+      gst-launch-1.0 -q libcamerasrc camera-name="$1" \
+        ! video/x-raw,format=NV12,width=3856,height=2180 \
+        ! identity eos-after=2 ! fakesink sync=false
+  }
+  ```
+* CAM1 — maximum resolution, 30 fps:
+   ```
+   prime_full "$CAM1" &&
+   gst-launch-1.0 -e libcamerasrc camera-name="$CAM1" \
+      ! video/x-raw,format=NV12,width=3856,height=2180,framerate=30/1 \
+      ! queue ! waylandsink sync=false
+   ```
+* CAM2 — maximum resolution, 25 fps:
+   ```
+   prime_full "$CAM2" &&
+   gst-launch-1.0 -e libcamerasrc camera-name="$CAM2" \
+      ! video/x-raw,format=NV12,width=3856,height=2180,framerate=25/1 \
+      ! queue ! waylandsink sync=false
+  ```
+* Dual side-by-side — CAM1 left, CAM2 right:
+  ```
+  gst-launch-1.0 -e \
+    compositor name=mix background=black \
+      sink_0::xpos=0 sink_1::xpos=1920 \
+    ! video/x-raw,format=NV12,width=3840,height=1080,framerate=30/1 \
+    ! waylandsink sync=false \
+    libcamerasrc camera-name="$CAM1" \
+    ! video/x-raw,format=NV12,width=1920,height=1080,framerate=30/1 \
+    ! queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 \
+    ! mix.sink_0 \
+    libcamerasrc camera-name="$CAM2" \
+    ! video/x-raw,format=NV12,width=1920,height=1080,framerate=25/1 \
+    ! queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 \
+    ! mix.sink_1
+  ```
 ## Environment EB-EVCAMRPI, csi1_imx477, csi2_imx219
 
 * Set boot environment
