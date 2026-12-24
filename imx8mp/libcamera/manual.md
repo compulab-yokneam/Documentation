@@ -4,8 +4,61 @@
 
 |EB|Sensor|Available CSI interfcase|
 |---|---|---|
-|EB-EVCAMRPI|imx219, imx477, imx678, ov5647|csi1, csi2
+|EB-EVCAMRPI|imx219, imx477, imx662, imx678, ov5647|csi1, csi2
 |EB-EVCAMIQL|imx258, ar0830|csi1, csi2
+
+## Environment EB-EVCAMRPI, csi1_imx662, csi2_imx662
+The highest mode currently exposed is 1920×1080, tested at approximately 59.8 fps per sensor.<br>
+Use 59/1 because 60/1 currently fails negotiation. A fixed 10 ms exposure prevents automatic exposure from reducing the frame rate.<br>
+
+* Set boot environment
+```
+fw_setenv fdtfile mcm-imx8pv2-libcamera-base.dtb
+fw_setenv fdtofile 'sbc-mcm8pv2-hdmi.dtbo mcm-imx8pv2-imx662-libcamera-csi1.dtbo mcm-imx8pv2-imx662-libcamera-csi2.dtbo'
+```
+# libcamera
+* Report the connected devices:
+```
+cam --list
+Available cameras:
+1: Internal front camera (/base/soc@0/bus@30800000/i2c@30ad0000/imx662_csi1@1a)
+2: Internal front camera (/base/soc@0/bus@30800000/i2c@30ae0000/imx662_csi2@1a)
+```
+# gst-launch commands
+* Available cameras:
+  ```
+  CAM1=/base/soc@0/bus@30800000/i2c@30ad0000/imx662_csi1@1a
+  CAM2=/base/soc@0/bus@30800000/i2c@30ae0000/imx662_csi2@1a
+  ```
+* CAM1:
+  ```
+  gst-launch-1.0 -e \
+    libcamerasrc camera-name="$CAM1" exposure-time-mode=manual exposure-time=10000 \
+    ! video/x-raw,format=NV12,width=1920,height=1080,framerate=59/1 \
+    ! queue ! waylandsink sync=false
+  ```
+* CAM2:
+  ```
+  gst-launch-1.0 -e \
+    libcamerasrc camera-name="$CAM2" exposure-time-mode=manual exposure-time=10000 \
+    ! video/x-raw,format=NV12,width=1920,height=1080,framerate=59/1 \
+    ! queue ! waylandsink sync=false
+  ```
+*  Side-by-side, using the hardware compositor with a 3840×1080 output:
+  ```
+  gst-launch-1.0 -e \
+    imxcompositor_g2d name=mix sink_0::xpos=0 sink_1::xpos=1920 \
+      ! video/x-raw,format=RGBx,width=3840,height=1080,framerate=59/1 \
+      ! waylandsink sync=false \
+    libcamerasrc camera-name="$CAM1" exposure-time-mode=manual exposure-time=10000 \
+      ! video/x-raw,format=NV12,width=1920,height=1080,framerate=59/1 \
+      ! queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 \
+      ! mix.sink_0 \
+    libcamerasrc camera-name="$CAM2" exposure-time-mode=manual exposure-time=10000 \
+      ! video/x-raw,format=NV12,width=1920,height=1080,framerate=59/1 \
+      ! queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 \
+      ! mix.sink_1
+  ```
 
 ## Environment EB-EVCAMRPI, csi1_imx678, csi2_imx678
 The current limits are 3856×2180 at 30 fps on CAM1, and 3856×2180 at 25 fps on CAM2.
