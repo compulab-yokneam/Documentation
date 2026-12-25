@@ -236,7 +236,7 @@ The current limits are 3856×2180 at 30 fps on CAM1, and 3856×2180 at 25 fps on
 * Single imx258 on csi1 or csi2
   * 1080p preview
   ```
-  gst-launch-1.0 -e libcamerasrc camera-name="$CAM1" \
+  gst-launch-1.0 -e libcamerasrc camera-name="$CAM1" af-mode=continuous \
    ! video/x-raw,width=1920,height=1080,format=NV12 \
    ! queue max-size-buffers=3 max-size-bytes=0 max-size-time=0 leaky=downstream \
    ! waylandsink sync=false
@@ -250,11 +250,11 @@ The current limits are 3856×2180 at 30 fps on CAM1, and 3856×2180 at 25 fps on
       sink_1::xpos=960 sink_1::width=960 sink_1::height=540 \
     ! 'video/x-raw,format=NV12,width=1920,height=540,framerate=15/1' \
     ! waylandsink sync=false \
-    libcamerasrc camera-name="$CAM1" \
+    libcamerasrc camera-name="$CAM1" af-mode=continuous \
     ! 'video/x-raw,format=NV12,width=1920,height=1080' \
     ! queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 \
     ! mix.sink_0 \
-    libcamerasrc camera-name="$CAM2" \
+    libcamerasrc camera-name="$CAM2" af-mode=continuous \
     ! 'video/x-raw,format=NV12,width=1920,height=1080' \
     ! queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 \
     ! mix.sink_1
