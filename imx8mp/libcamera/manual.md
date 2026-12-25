@@ -1,4 +1,4 @@
-# Sony IMX libcamera integration
+# IMX8MP libcamera integration
 
 * Supported Devices:
 
