@@ -216,7 +216,7 @@ This layout has two HAB signing stages:
 #### 5.1.1 Prepare the CompuLab U-Boot build environment
 
 Follow CompuLab's [IMX Boot Image 2026.04 build manual](https://github.com/compulab-yokneam/u-boot-compulab/wiki/IMX-Boot-Image-2026.04)
-and its [Cross Compiler instructions](https://github.com/compulab-yokneam/u-boot-compulab/wiki/Cross-Compiler).
+with the ``hab.config`` enabled and its [Cross Compiler instructions](https://github.com/compulab-yokneam/u-boot-compulab/wiki/Cross-Compiler).<br>
 The commands here connect that environment to the signing steps below.
 
 On a Debian/Ubuntu host, install the additional build packages listed by
@@ -260,48 +260,7 @@ git clone --branch u-boot-compulab_v2026.04-imx8mp \
     "$HAB_WORK/u-boot-compulab"
 export UBOOT_SRC="$HAB_WORK/u-boot-compulab"
 export UBOOT_BUILD="$HAB_WORK/build-hab"
-git -C "$UBOOT_SRC" rev-parse HEAD
 ```
-
-For an existing checkout, select and record the intended source revision
-instead of cloning over it. Continue with the integration check below,
-then prepare CST before building this HAB-enabled configuration.
-
-**Required source prerequisite:** the CompuLab SPL hooks must authenticate
-binman's embedded FIT at its signed staging address **before extracting its
-payloads**. This integration is implemented by CompuLab commit
-[`324bb27b701c75bba4eed6506910b0e5704ab2a4`](https://github.com/compulab-yokneam/u-boot-compulab/commit/324bb27b701c75bba4eed6506910b0e5704ab2a4),
-“imx: compulab: authenticate binman embedded FIT before loading,” dated
-24 December 2026. For CompuLab i.MX8MP targets with `CONFIG_IMX_HAB=y`, it:
-
-- Uses `CONFIG_SPL_LOAD_FIT_ADDRESS` as the signed FIT staging address.
-- Accounts for one appended IVT/CSF area in the loaded image size.
-- Checks the IVT magic, staging address, IVT self pointer and CSF pointer.
-- Calls HAB to authenticate the embedded FIT before extracting payloads.
-- Skips the later legacy authentication call for that already authenticated
-  CompuLab FIT.
-
-**A source tree containing this commit already meets this integration
-prerequisite.** To check a checkout whose Git history contains the commit:
-
-```bash
-git -C "$UBOOT_SRC" merge-base --is-ancestor \
-    324bb27b701c75bba4eed6506910b0e5704ab2a4 HEAD
-```
-
-Exit status zero confirms the commit is an ancestor of `HEAD`. A nonzero
-status requires inspection: it can mean the commit is absent, the object is
-unavailable in a shallow/older clone, or equivalent changes were carried
-under another commit ID. Also check for later changes that alter or revert
-the integration.
-
-Use a CompuLab U-Boot revision containing this integration.
-
-The diagnostic string `invalid binman FIT IVT` is a useful source marker,
-but is not a substitute for reviewing the authentication path. Older
-warnings in `binman_hab.md` about a missing integration do not apply to a
-tree containing this fix. Meeting this source prerequisite does not replace
-the signed-boot and enforcement tests required before closing a device.
 
 #### 5.1.2 Obtain the standalone tools and prepare the identity
 
