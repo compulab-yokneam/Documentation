@@ -198,6 +198,14 @@ configuration fragments or CSFs between the two layouts below.
 
 ### 5.1 CompuLab 2026.04: binman with embedded FIT
 
+This section uses the standalone Bash tools in
+[`compulab-yokneam/cst-tools`, branch `cst-4.0.1-2026.04`](https://github.com/compulab-yokneam/cst-tools/tree/cst-4.0.1-2026.04).
+It requires no Yocto environment or BitBake commands. Use an x86-64 Linux
+host with Bash, OpenSSL, GNU coreutils, awk, grep, tar, flock and curl, plus
+the normal U-Boot cross compiler, build dependencies and binman Python
+dependencies. DTC/`fdtget` is also needed when using the tool's Linux FIT
+signing command.
+
 This layout has two HAB signing stages:
 
 | Stage | Authentication performed by | Signed content |
@@ -223,6 +231,7 @@ payloads**. This integration is implemented by CompuLab commit
 prerequisite.** To check a checkout whose Git history contains the commit:
 
 ```bash
+export UBOOT_SRC=/absolute/path/to/u-boot-compulab-2026.04
 git -C "$UBOOT_SRC" merge-base --is-ancestor \
     324bb27b701c75bba4eed6506910b0e5704ab2a4 HEAD
 ```
@@ -233,8 +242,7 @@ unavailable in a shallow/older clone, or equivalent changes were carried
 under another commit ID. Also check for later changes that alter or revert
 the integration.
 
-Use a CompuLab U-Boot revision containing this integration. For a Yocto
-build, verify the final recipe work tree and the selected U-Boot revision.
+Use a CompuLab U-Boot revision containing this integration.
 
 The diagnostic string `invalid binman FIT IVT` is a useful source marker,
 but is not a substitute for reviewing the authentication path. Older
@@ -242,12 +250,69 @@ warnings in `binman_hab.md` about a missing integration do not apply to a
 tree containing this fix. Meeting this source prerequisite does not replace
 the signed-boot and enforcement tests required before closing a device.
 
-Configure a separate build directory with the normal cross toolchain and
-firmware inputs for the board. For example:
+#### 5.1.1 Obtain the standalone tools and prepare the identity
 
 ```bash
-export UBOOT_SRC=/absolute/path/to/u-boot-compulab-2026.04
+export CST_TOOLS=/absolute/path/to/cst-tools
+export SIGNING_DIR=/absolute/path/to/signing
 export UBOOT_BUILD=/absolute/path/to/build-hab
+export HAB_RELEASE=/absolute/path/to/hab-release
+
+git clone --branch cst-4.0.1-2026.04 --single-branch \
+    https://github.com/compulab-yokneam/cst-tools.git "$CST_TOOLS"
+git -C "$CST_TOOLS" rev-parse HEAD
+mkdir -p "$HAB_RELEASE"
+```
+
+Record that tools commit in the release record. If reusing a checkout,
+confirm its selected branch and revision rather than cloning over it.
+Use absolute paths without whitespace or shell metacharacters for this
+workflow.
+
+For an existing identity from section 4, validate and reuse it:
+
+```bash
+"$CST_TOOLS/compulab-hab" setup --directory "$SIGNING_DIR" \
+    --identity "$HAB_IDENTITY"
+```
+
+For previously unprovisioned devices **without an existing identity**, use
+this alternative instead:
+
+```bash
+"$CST_TOOLS/compulab-hab" setup --directory "$SIGNING_DIR" --key-bits 4096
+export HAB_IDENTITY="$SIGNING_DIR/hab-identity"
+```
+
+The explicit `4096` matches section 4's new-identity example. Without that
+option, this tools branch defaults to RSA 2048. Existing supported key sizes
+are detected; do not generate a new identity to replace one already fused
+into a device. Setup verifies the CST archive, installs the binaries under
+`$SIGNING_DIR/cst-4.0.1`, and validates/reuses the selected identity.
+
+Prepare the environment file and a separate CST executable-wrapper
+directory for binman, then load that environment into the current Bash
+shell:
+
+```bash
+"$CST_TOOLS/compulab-hab" --identity "$HAB_IDENTITY" prepare \
+    "$SIGNING_DIR/hab.env" "$SIGNING_DIR/hab-bin"
+source "$SIGNING_DIR/hab.env"
+export CST_DIR="$SIGNING_DIR/cst-4.0.1"
+export REAL_CST="$CST_DIR/linux64/bin/cst"
+```
+
+`prepare` selects the SRK table and matching CSF/image certificates, writes
+their environment settings, and makes binman find CST through the wrapper.
+It does not copy private keys. Its wrapper directory must be distinct from
+CST's own executable directory. Use the environment matching this identity;
+do not carry certificate-path overrides from another signing identity.
+
+#### 5.1.2 Configure and build the HAB-enabled container
+
+Configure a fresh output directory with the normal board cross toolchain:
+
+```bash
 export CROSS_COMPILE=aarch64-linux-gnu-
 
 make -C "$UBOOT_SRC" O="$UBOOT_BUILD" \
@@ -263,22 +328,24 @@ For the inspected 2026.04 layout, the resolved configuration must include
 different FIT layout; do not copy the older 2023.04 HAB fragment unchanged.
 
 Supply the board's matching `bl31.bin`, DDR training firmware and, when
-enabled, `tee.bin`, using the normal BSP procedure. Select the actual signing
-certificates; these variables point to certificates despite their names:
+enabled, `tee.bin`, using the normal BSP procedure. The environment loaded
+from `hab.env` already selects the actual certificate filenames, including
+the identity's RSA key size. `CSF_KEY` and `IMG_KEY` refer to certificates,
+not private-key files.
 
 ```bash
-export SRK_TABLE="$HAB_IDENTITY/crts/SRK_1_2_3_4_table.bin"
-export CSF_KEY="$HAB_IDENTITY/crts/CSF1_1_sha256_4096_65537_v3_usr_crt.pem"
-export IMG_KEY="$HAB_IDENTITY/crts/IMG1_1_sha256_4096_65537_v3_usr_crt.pem"
-
 set -o pipefail
-make -C "$UBOOT_SRC" O="$UBOOT_BUILD" -j8 flash.bin \
-    2>&1 | tee build-hab.log
+make -C "$UBOOT_SRC" O="$UBOOT_BUILD" \
+    BINMAN_TOOLPATHS="$SIGNING_DIR/hab-bin" -j8 flash.bin \
+    2>&1 | tee "$HAB_RELEASE/build-hab.log"
+"$CST_TOOLS/compulab-hab" check-bootloader "$UBOOT_BUILD"
 ```
 
-Binman locates `cst` through its tool search path. Ensure it finds the real
-CST binary and that no missing-tool fallback was accepted. Inspect the
-generated inputs and nonempty signature outputs for **both** stages:
+Binman signs SPL/DDR and the embedded U-Boot FIT during this initial build.
+`check-bootloader` checks HAB enablement, the container and the presence/size
+of both signature outputs; it does not perform ROM authentication. Use a
+fresh output directory or otherwise verify that signing actually ran.
+Inspect the generated inputs and nonempty outputs for **both** stages:
 
 ```text
 nxp.csf-config-txt.section.nxp-imx8mcst@0
@@ -298,16 +365,78 @@ Node names can change between BSP versions. Verify which stage each file
 signs rather than relying on its suffix alone. In the inspected binman
 implementation each CSF blob must fit within `0x2000 - 0x20 = 8160` bytes.
 
+#### 5.1.3 Export the exact build layout
+
+```bash
+"$CST_TOOLS/compulab-hab" export-layout "$UBOOT_BUILD" \
+    "$HAB_RELEASE/flash-layout"
+install -m 0644 "$UBOOT_BUILD/flash.bin" "$HAB_RELEASE/flash.bin"
+```
+
+The layout directory contains:
+
+```text
+flash-layout/layout.tsv
+flash-layout/stage0.data
+flash-layout/stage1.data
+```
+
+`export-layout` uses the producer's `image.map`, effective signing-block
+descriptions and exact stage data to export container positions, signed
+addresses, lengths and reserved CSF sizes. These files must match the
+copied container byte-for-byte. Keep the directory with that container;
+do not reuse a layout after rebuilding SPL, FIT metadata or any payload.
+
 This layout does not need a separate `csf_fit_fdt.txt` or manual CSF insertion.
 `binman ls -i flash.bin` can report that there is no FDT map when that image
 does not embed one. This is not a HAB verdict; use build-time artifacts and
 the target's authentication results.
 
-The [current `meta-compulab-hab` Wrynose README](https://github.com/compulab-yokneam/meta-compulab-hab/blob/wrynose/README.md)
-documents the layer's signing integration and the standalone `cst-tools`
-workflow. Follow the instructions matching the selected tooling revision;
-the exported signing layout must come from the exact HAB-enabled build
-whose container is being signed.
+#### 5.1.4 Sign or re-sign flash.bin outside the build tree
+
+```bash
+set -o pipefail
+"$CST_TOOLS/compulab-hab" --identity "$HAB_IDENTITY" flash \
+    "$HAB_RELEASE/flash.bin" "$HAB_RELEASE/flash.bin.signed" \
+    "$HAB_RELEASE/flash-layout" \
+    2>&1 | tee "$HAB_RELEASE/sign-flash.log"
+```
+
+The input already has the HAB layout and initial binman signatures. This
+command creates a separate final signed container, regenerating the two
+CSFs with the selected identity. It verifies the producer-supplied stage
+bytes, bounds and IVT pointers, then replaces only the reserved CSF areas.
+It does not change SPL/FIT payloads or infer their offsets.
+
+The command also writes these public signing sidecars:
+
+```text
+flash.bin.signed.stage0.data
+flash.bin.signed.stage0.csf.txt
+flash.bin.signed.stage0.csf.bin
+flash.bin.signed.stage1.data
+flash.bin.signed.stage1.csf.txt
+flash.bin.signed.stage1.csf.bin
+```
+
+Input and output paths must differ. The command can run on a separate
+signing host after copying the container and complete matching layout
+directory, provided the authorized signing identity and CST are available
+there. On provisioned devices, the final signing identity must match the
+fused root and use a non-revoked SRK.
+
+**Deploy `flash.bin.signed` from this step.** Do not accidentally deploy the
+initial `flash.bin` when a different final signing identity or a service
+CSF was intended. The command rejects nonmatching stage data, invalid IVT
+pointers and empty/oversized CST results. A plain non-HAB container, an
+external-data FIT layout or an older imx-mkimage layout must be rebuilt
+with the supported producer flow; appending a signature cannot convert it.
+
+This tools branch selects SRK source index `0`. Confirm it is not revoked
+on the target. Normal `flash` signing regenerates production CSFs and does
+not automatically preserve a Field Return command added to an earlier
+container. Use the service-specific procedure in Appendix A when that
+authorization is required.
 
 ### 5.2 Older 2023.04 / imx-mkimage workflow
 
@@ -357,8 +486,11 @@ partitions are different installation targets.
 For the binman example, generate a manifest on the host:
 
 ```bash
-sha256sum "$UBOOT_BUILD/flash.bin" "$SRK_TABLE" \
-    "$HAB_IDENTITY/crts/SRK_1_2_3_4_fuse.bin" > hab-image-manifest.sha256
+sha256sum "$HAB_RELEASE/flash.bin.signed" "$SRK_TABLE" \
+    "$HAB_RELEASE/flash-layout/layout.tsv" \
+    "$HAB_RELEASE/flash-layout/stage0.data" \
+    "$HAB_RELEASE/flash-layout/stage1.data" \
+    > "$HAB_RELEASE/hab-image-manifest.sha256"
 ```
 
 Also record the effective CSF inputs and public signing-certificate
@@ -624,18 +756,23 @@ configuration generator also does not provide a native mechanism for two
 same-named `[Unlock]` sections. Editing a generated CSF before rerunning
 binman is ineffective because binman regenerates it.
 
-Appendix A provides a host-side CST wrapper for a **separate service build**.
-It adds the UID-specific OCOTP command after generation, preserves the
-existing commands, invokes real CST and lets binman assemble the container
-normally. This avoids manually changing signed-region offsets. The wrapper
-is a preparation aid; the resulting image and final sticky state still need
-device validation.
+In the standalone workflow in section 5.1, `compulab-hab flash` regenerates
+both CSFs from the exported layout. It does not offer a native Field Return
+UID option. Thus a normal re-signing command will not preserve an OCOTP
+command previously added to an image or generated CSF.
 
-Use a separate output directory for the service build with the same board
-configuration, firmware and OEM identity as production. Ensure signing is
-actually rerun. Archive the effective CSFs, binary CSFs, complete build log
-and final container checksum. A service filename alone does not establish
-that the UID-specific CSF was included.
+Appendix A provides a host-side CST wrapper for **service signing**. Select
+it with `compulab-hab --cst` at the final `flash` step. It adds the
+UID-specific OCOTP command after CSF generation, preserves existing
+commands, invokes real CST, and lets the repository tool assemble the
+container using the exported layout. No signed-region offsets are changed.
+
+Use a separate output filename and a separate effective-CSF archive for
+each returned device, with the same approved OEM trust root. Archive the
+effective CSFs, binary CSFs, signing log and final container checksum. The
+wrapper is a preparation aid; authentication and the final sticky state
+still need device validation. A service filename alone does not establish
+that the UID-specific command was included.
 
 ## 9. Boot the service image and verify authorization
 
@@ -804,12 +941,12 @@ build before interpreting a later boot rejection as a failed fuse change.
 | ROM enters Field Return, old U-Boot still rejects unsigned later stages | Check U-Boot's lifecycle detection and the approved diagnostic image's policy. Preserve the ROM/fuse evidence. |
 | No matching OEM signing key is available for a closed part | This procedure cannot authorize the required service boot. Escalate to the OEM/NXP service process; no fuse-write workaround is provided. |
 
-## Appendix A. Service-only CST wrapper for binman
+## Appendix A. Service-only CST wrapper for standalone flash signing
 
 This wrapper operates on host files only. It adds the authenticated OCOTP
-command to the binman-generated CSF and invokes NXP CST. It does not program
-fuses or modify the OTP controller. Its output is authorized only for the
-specific device UID supplied by the OEM operator.
+command to each boot-stage CSF generated by `compulab-hab flash` and invokes
+NXP CST. It does not program fuses or modify the OTP controller. Its output
+is authorized only for the specific device UID supplied by the OEM operator.
 
 Save the following as an executable named `cst` in a dedicated directory,
 for example `/absolute/path/to/field-return-tools/cst`:
@@ -838,8 +975,8 @@ done
 [[ -n $input ]] || exec "$REAL_CST" "${args[@]}"
 
 case ${input##*/} in
-    nxp.csf-config-txt.*) ;;
-    *) fail 'This wrapper is restricted to binman boot-stage CSFs' ;;
+    stage0.csf.txt|stage1.csf.txt) ;;
+    *) fail 'This wrapper is restricted to compulab-hab flash boot-stage CSFs' ;;
 esac
 : "${FIELD_RETURN_UID:?Set exactly eight comma-separated 0xNN UID bytes}"
 [[ $FIELD_RETURN_UID =~ ^0x[[:xdigit:]]{2}(,[[:space:]]*0x[[:xdigit:]]{2}){7}$ ]] \
@@ -849,7 +986,10 @@ if grep -Eiq 'Features[[:space:]]*=[[:space:]]*FIELD[[:space:]]+RETURN' "$input"
     fail 'Input already contains Field Return; review it instead of duplicating commands'
 fi
 
-effective="${input}.field-return.txt"
+: "${FR_CSF_DIR:?Set a fresh absolute directory for the effective service CSFs}"
+[[ $FR_CSF_DIR = /* && -d $FR_CSF_DIR ]] || fail 'Invalid FR_CSF_DIR'
+effective="$FR_CSF_DIR/${input##*/}"
+[[ ! -e $effective ]] || fail 'Effective CSF already exists; use a fresh service directory'
 awk -v uid="$FIELD_RETURN_UID" '
     { print }
     /^[[:space:]]*\[Authenticate CSF\][[:space:]]*$/ {
@@ -867,35 +1007,40 @@ printf 'field-return-cst: signing with effective CSF %s\n' "$effective" >&2
 exec "$REAL_CST" "${args[@]}"
 ```
 
-Use the wrapper only for the separate service build:
+Use the wrapper only for the final service signing step, with the exact
+container and layout already prepared in section 5.1:
 
 ```bash
 export REAL_CST="$CST_DIR/linux64/bin/cst"
 export FR_TOOL_DIR=/absolute/path/to/field-return-tools
 chmod 700 "$FR_TOOL_DIR/cst"
+export FR_CSF_DIR="$HAB_RELEASE/field-return-effective-csfs"
+mkdir -m 700 "$FR_CSF_DIR"
 
 # EXAMPLE ONLY: replace with the bytes from the actual returned unit.
 export FIELD_RETURN_UID='0x42, 0xa2, 0xcd, 0x09, 0x00, 0x78, 0x1a, 0x0e'
 
-# UBOOT_BUILD must be a separately configured service output directory,
-# with the same validated source integration, firmware and OEM identity.
 set -o pipefail
-PATH="$FR_TOOL_DIR:$PATH" make -C "$UBOOT_SRC" O="$UBOOT_BUILD" \
-    BINMAN_TOOLPATHS="$FR_TOOL_DIR" -j8 flash.bin \
-    2>&1 | tee build-field-return.log
+"$CST_TOOLS/compulab-hab" --identity "$HAB_IDENTITY" \
+    --cst "$FR_TOOL_DIR/cst" flash \
+    "$HAB_RELEASE/flash.bin" "$HAB_RELEASE/flash.field-return.bin" \
+    "$HAB_RELEASE/flash-layout" \
+    2>&1 | tee "$HAB_RELEASE/sign-field-return.log"
 ```
 
-For a new service output directory this invokes fresh signing. For a reused
-directory, do not assume that a changed environment variable causes make to
-resign: use a new configured directory or the validated signing helper's
-fresh-signing behavior. Require log evidence of both real CST invocations.
+Every `flash` invocation signs both stages again. Use a fresh `FR_CSF_DIR`
+for each attempt; the wrapper refuses to overwrite an existing effective
+CSF. Inspect `stage0.csf.txt` and `stage1.csf.txt` in that directory: these
+are the **effective inputs actually passed to CST**. The normal
+`flash.field-return.bin.stage*.csf.txt` sidecars contain the tool's original
+templates and do not include the command inserted by the wrapper. Keep
+both sets with the resulting `flash.field-return.bin.stage*.csf.bin` files.
 
-Inspect the two `*.field-return.txt` files: these are the effective CST
-inputs, whereas the original binman-generated CSFs do not contain the added
-OCOTP command. Archive both forms, the binary CSFs and the final container.
-The build log must show the wrapper used for both stages. Check nonempty
-CSF outputs and their reserved-size limit. Remove this wrapper/tool path
-from the production build environment after preparing the service artifact.
+The signing log must identify the wrapper's effective CSFs for both stages.
+Check nonempty binary CSFs and their reserved-size limit. Deploy
+`flash.field-return.bin`, record its checksum, then follow sections 9–11.
+Do not pass this service artifact through a later ordinary `flash` signing
+invocation: that would regenerate CSFs without the Field Return command.
 
 ## Appendix B. Records for each device
 
@@ -940,19 +1085,27 @@ Canonical public implementation/documentation references:
 - [CompuLab embedded-FIT authentication commit `324bb27`](https://github.com/compulab-yokneam/u-boot-compulab/commit/324bb27b701c75bba4eed6506910b0e5704ab2a4)
   for the source integration described in section 5.1; reviewed directly
   when correcting the earlier local-checkout description.
+- [CompuLab standalone CST tools, `cst-4.0.1-2026.04`](https://github.com/compulab-yokneam/cst-tools/tree/cst-4.0.1-2026.04)
+  and its `imx8/tools/compulab-hab` implementation for `setup`, `prepare`,
+  `check-bootloader`, `export-layout` and `flash` in section 5.1 and Appendix A.
 - [U-Boot fuse command documentation](https://docs.u-boot.org/en/latest/usage/cmd/fuse.html)
   for `read`, `sense`, `prog` and `override` semantics.
 
 The CompuLab-specific commands were checked against the local 2026.04
 U-Boot tree and `meta-compulab-hab` integration, and section 5.1 was updated
-after reviewing published commit `324bb27`. This document does not
+after reviewing published commit `324bb27` and the requested standalone
+`cst-tools` branch. This document does not
 claim successful hardware provisioning or Field Return validation. Do not
 promote it to a production work instruction until the full sequence has
 passed on the exact board, silicon revision, image layout and fuse profile.
 
 Host-side validation of this manual: all Bash examples passed syntax
 checks; UID serialization and SRK fuse-word export passed checks with known
-test data. The service CST wrapper was tested with a mock signer for
-command preservation, UID insertion, malformed-input rejection and error
-propagation. These checks do not validate a real CST signature, ROM unlock
-behavior or fuse programming on hardware.
+test data. The requested `cst-tools` branch's Bash fixture tests passed.
+The service CST wrapper was also exercised through that branch's actual
+`flash` command using a mock signer: both stages retained their signed
+payload bytes and container size, stage-0 CAAM MID was preserved, and the
+effective UID-specific CSFs were archived separately from the generated
+templates. Wrapper input/error handling was checked with mock inputs.
+These checks do not validate a real CST signature, ROM unlock behavior or
+fuse programming on hardware.
