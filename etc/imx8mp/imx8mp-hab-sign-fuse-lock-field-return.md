@@ -1094,9 +1094,6 @@ Primary processor source supplied in this workspace:
   for the sticky lock; section 6.5.33 / pages 233–234 for the special Field
   Return shadow behavior. Observe the document's distribution restrictions;
   obtain the appropriate current revision through NXP for production use.
-- [Earlier customer response and failed service case](compulab_field_return/response_compulab_fieldreturn.md),
-  with its generated CSFs and `field-return/u-boot-bootup-field-return-checks.log`.
-  These establish the failed sticky-lock example, not a validated service image.
 
 Canonical public implementation/documentation references:
 
