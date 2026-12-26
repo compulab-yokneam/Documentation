@@ -260,7 +260,7 @@ The current limits are 3856×2180 at 30 fps on CAM1, and 3856×2180 at 25 fps on
     ! mix.sink_1
   ```
 
-## Environment EB-EVCAMIQL, csi1_ar8030, csi2_ar803
+## Environment EB-EVCAMIQL, csi1_ar0830, csi2_ar0803
 * Set boot environment
   ```
   fw_setenv fdtfile mcm-imx8pv2-libcamera-base.dtb
