@@ -213,6 +213,60 @@ This layout has two HAB signing stages:
 | SPL | Boot ROM | SPL, its boot header and included DDR firmware. |
 | Embedded FIT | SPL calling HAB | FIT metadata and included U-Boot, U-Boot DTB, ATF and optional TEE payloads. |
 
+#### 5.1.1 Prepare the CompuLab U-Boot build environment
+
+Follow CompuLab's [IMX Boot Image 2026.04 build manual](https://github.com/compulab-yokneam/u-boot-compulab/wiki/IMX-Boot-Image-2026.04)
+and its [Cross Compiler instructions](https://github.com/compulab-yokneam/u-boot-compulab/wiki/Cross-Compiler).
+The commands here connect that environment to the signing steps below.
+
+On a Debian/Ubuntu host, install the additional build packages listed by
+the boot-image manual:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y swig python3-dev libssl-dev uuid-dev libgnutls28-dev
+```
+
+Retain the base development utilities and signing dependencies listed at
+the beginning of this section. Prepare a working directory:
+
+```bash
+export HAB_WORK=/absolute/path/to/compulab-bootloader
+mkdir -p "$HAB_WORK/downloads"
+```
+
+For the compiler recommended by CompuLab, download the kernel.org x86-64
+host / AArch64 GCC 15.2.0 archive and extract it under `/opt`:
+
+```bash
+toolchain_archive="$HAB_WORK/downloads/x86_64-gcc-15.2.0-nolibc-aarch64-linux.tar.xz"
+curl --fail --location --output "$toolchain_archive" \
+    https://www.kernel.org/pub/tools/crosstool/files/bin/x86_64/15.2.0/x86_64-gcc-15.2.0-nolibc-aarch64-linux.tar.xz
+sudo tar -xf "$toolchain_archive" -C /opt
+export ARCH=arm64
+export CROSS_COMPILE=/opt/gcc-15.2.0-nolibc/aarch64-linux/bin/aarch64-linux-
+"${CROSS_COMPILE}gcc" --version
+```
+
+If that toolchain is already installed, set the two environment variables
+and check the compiler without downloading it again. Keep `CROSS_COMPILE`
+set in the shell used for the build.
+
+Clone the CompuLab source branch and choose a fresh output directory:
+
+```bash
+git clone --branch u-boot-compulab_v2026.04-imx8mp \
+    https://github.com/compulab-yokneam/u-boot-compulab.git \
+    "$HAB_WORK/u-boot-compulab"
+export UBOOT_SRC="$HAB_WORK/u-boot-compulab"
+export UBOOT_BUILD="$HAB_WORK/build-hab"
+git -C "$UBOOT_SRC" rev-parse HEAD
+```
+
+For an existing checkout, select and record the intended source revision
+instead of cloning over it. Continue with the integration check below,
+then prepare CST before building this HAB-enabled configuration.
+
 **Required source prerequisite:** the CompuLab SPL hooks must authenticate
 binman's embedded FIT at its signed staging address **before extracting its
 payloads**. This integration is implemented by CompuLab commit
@@ -231,7 +285,6 @@ payloads**. This integration is implemented by CompuLab commit
 prerequisite.** To check a checkout whose Git history contains the commit:
 
 ```bash
-export UBOOT_SRC=/absolute/path/to/u-boot-compulab-2026.04
 git -C "$UBOOT_SRC" merge-base --is-ancestor \
     324bb27b701c75bba4eed6506910b0e5704ab2a4 HEAD
 ```
@@ -250,12 +303,11 @@ warnings in `binman_hab.md` about a missing integration do not apply to a
 tree containing this fix. Meeting this source prerequisite does not replace
 the signed-boot and enforcement tests required before closing a device.
 
-#### 5.1.1 Obtain the standalone tools and prepare the identity
+#### 5.1.2 Obtain the standalone tools and prepare the identity
 
 ```bash
 export CST_TOOLS=/absolute/path/to/cst-tools
 export SIGNING_DIR=/absolute/path/to/signing
-export UBOOT_BUILD=/absolute/path/to/build-hab
 export HAB_RELEASE=/absolute/path/to/hab-release
 
 git clone --branch cst-4.0.1-2026.04 --single-branch \
@@ -308,19 +360,26 @@ It does not copy private keys. Its wrapper directory must be distinct from
 CST's own executable directory. Use the environment matching this identity;
 do not carry certificate-path overrides from another signing identity.
 
-#### 5.1.2 Configure and build the HAB-enabled container
+#### 5.1.3 Select the machine and DRAM, then build the HAB container
 
-Configure a fresh output directory with the normal board cross toolchain:
+Select `MACHINE` from the [wiki's machine table](https://github.com/compulab-yokneam/u-boot-compulab/wiki/IMX-Boot-Image-2026.04#setup-u-boot-environment).
+Example:
 
 ```bash
-export CROSS_COMPILE=aarch64-linux-gnu-
+export MACHINE=mcm-imx8pv2
+DRAM_CONF=(d1.config d2.config d4.config d8.config)
 
 make -C "$UBOOT_SRC" O="$UBOOT_BUILD" \
-    compulab-imx8mp_defconfig mcm-imx8pv2.config hab.config
+    compulab-imx8mp_defconfig "${MACHINE}.config" \
+    d0.config lpddr_mrr_probe.config "${DRAM_CONF[@]}" hab.config
 make -C "$UBOOT_SRC" O="$UBOOT_BUILD" olddefconfig
 ```
 
-Use the fragment for the actual board instead of `mcm-imx8pv2.config`.
+For a single DRAM variant, replace the array with, for example,
+`DRAM_CONF=(d4.config)`. This manual uses `DRAM_CONF` consistently as a Bash
+array, so each selected fragment becomes a separate `make` argument.
+`hab.config` extends the wiki's normal build configuration for signing.
+
 For the inspected 2026.04 layout, the resolved configuration must include
 `CONFIG_IMX_HAB=y`, `CONFIG_BINMAN=y`, `CONFIG_SPL_LOAD_FIT=y` and
 `CONFIG_CSF_SIZE=0x2000`, with the legacy
@@ -335,11 +394,17 @@ not private-key files.
 
 ```bash
 set -o pipefail
-make -C "$UBOOT_SRC" O="$UBOOT_BUILD" \
-    BINMAN_TOOLPATHS="$SIGNING_DIR/hab-bin" -j8 flash.bin \
+nice make -C "$UBOOT_SRC" O="$UBOOT_BUILD" \
+    BINMAN_TOOLPATHS="$SIGNING_DIR/hab-bin" -j"$(nproc)" flash.bin \
     2>&1 | tee "$HAB_RELEASE/build-hab.log"
 "$CST_TOOLS/compulab-hab" check-bootloader "$UBOOT_BUILD"
+make -C "$UBOOT_SRC" O="$UBOOT_BUILD" u-boot-initial-env
+ls -lh "$UBOOT_BUILD/flash.bin" "$UBOOT_BUILD/u-boot-initial-env"
 ```
+
+Keep `u-boot-initial-env` with the build records and install it according to
+the BSP's environment procedure. It is a separate text artifact, not a CSF
+or an additional signature for `flash.bin`.
 
 Binman signs SPL/DDR and the embedded U-Boot FIT during this initial build.
 `check-bootloader` checks HAB enablement, the container and the presence/size
@@ -365,7 +430,7 @@ Node names can change between BSP versions. Verify which stage each file
 signs rather than relying on its suffix alone. In the inspected binman
 implementation each CSF blob must fit within `0x2000 - 0x20 = 8160` bytes.
 
-#### 5.1.3 Export the exact build layout
+#### 5.1.4 Export the exact build layout
 
 ```bash
 "$CST_TOOLS/compulab-hab" export-layout "$UBOOT_BUILD" \
@@ -392,7 +457,7 @@ This layout does not need a separate `csf_fit_fdt.txt` or manual CSF insertion.
 does not embed one. This is not a HAB verdict; use build-time artifacts and
 the target's authentication results.
 
-#### 5.1.4 Sign or re-sign flash.bin outside the build tree
+#### 5.1.5 Sign or re-sign flash.bin outside the build tree
 
 ```bash
 set -o pipefail
@@ -1088,6 +1153,10 @@ Canonical public implementation/documentation references:
 - [CompuLab standalone CST tools, `cst-4.0.1-2026.04`](https://github.com/compulab-yokneam/cst-tools/tree/cst-4.0.1-2026.04)
   and its `imx8/tools/compulab-hab` implementation for `setup`, `prepare`,
   `check-bootloader`, `export-layout` and `flash` in section 5.1 and Appendix A.
+- [CompuLab IMX Boot Image 2026.04 build manual](https://github.com/compulab-yokneam/u-boot-compulab/wiki/IMX-Boot-Image-2026.04)
+  and [Cross Compiler setup](https://github.com/compulab-yokneam/u-boot-compulab/wiki/Cross-Compiler)
+  for the host environment, source branch, target/DRAM configuration and
+  initial-environment artifact used in section 5.1.
 - [U-Boot fuse command documentation](https://docs.u-boot.org/en/latest/usage/cmd/fuse.html)
   for `read`, `sense`, `prog` and `override` semantics.
 
